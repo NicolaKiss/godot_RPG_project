@@ -20,7 +20,7 @@ background_mode = 2
 sky = SubResource("Sky_y3jn2")
 
 [sub_resource type="NavigationMesh" id="NavigationMesh_txmk2"]
-vertices = PackedVector3Array(-49.5, -0.18893, -49.5, -49.5, -0.18893, 49.5, 49.5, -0.18893, 49.5, 49.5, -0.18893, -49.5)
+vertices = PackedVector3Array(-49.5, 0.31107, -49.5, -49.5, 0.31107, 49.5, 49.5, 0.31107, 49.5, 49.5, 0.31107, -49.5)
 polygons = [PackedInt32Array(3, 2, 0), PackedInt32Array(0, 2, 1)]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_0tg4p"]
@@ -118,13 +118,14 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.139805, 0)
 navigation_mesh = SubResource("NavigationMesh_txmk2")
 
 [node name="water" type="MeshInstance3D" parent="NavigationRegion3D"]
-transform = Transform3D(50, 0, 0, 0, 50, 0, 0, 0, 50, 0, -0.68893, 0)
+transform = Transform3D(50, 0, 0, 0, 1, 0, 0, 0, 50, 0, -0.18893, 0)
 mesh = SubResource("PlaneMesh_0tg4p")
 skeleton = NodePath("../..")
 
-[node name="StaticBody3D" type="StaticBody3D" parent="NavigationRegion3D/water"]
+[node name="StaticBody3D" type="StaticBody3D" parent="NavigationRegion3D"]
+transform = Transform3D(50, 0, 0, 0, 50, 0, 0, 0, 50, 0, -0.18893, 0)
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/water/StaticBody3D"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/StaticBody3D"]
 shape = SubResource("ConcavePolygonShape3D_0tg4p")
 
 [node name="UI" type="CanvasLayer" parent="."]

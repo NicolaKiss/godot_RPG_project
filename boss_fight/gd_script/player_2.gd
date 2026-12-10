@@ -1,409 +1,153 @@
 extends CharacterBody3D
 
-
+@export_group("References")
 @onready var body: Node3D = $body
 @onready var cam_base: Node3D = $cam_base
-@onready var animation_tree: AnimationTree = $body/player_character/AnimationTree
+@onready var animation_tree: AnimationTree = $"body/player_character_2ND(ALTER_ACTIONS_import)/AnimationTree"
+@onready var playback = animation_tree.get("parameters/playback")
 
+@export_group("Player Stats")
+@export var max_health: float = 100.0
+@onready var current_health: float = max_health
+@export var damage_received: float = 4.5
 
-# =========================
-# STATES
-# =========================
+signal update_health_ui(current_health: float)
 
-enum MoveState {
-	IDLE,
-	WALK,
-	RUN,
-	JUMP,
-	FALL,
-	LAND
-}
+# State Machine Definition
+enum State { LOCOMOTION, SPRINT, JUMP, FALL, LANDED, ATK }
+var current_state: State = State.LOCOMOTION
 
-enum ActionState {
-	NONE,
-	ATTACK1,
-	ATTACK2,
-	ATTACK3,
-	POWER_ATTACK,
-	DODGE,
-	PARRY,
-	BLOCK,
-	COUNTER
-}
+@export_group("Movement Settings")
+@export var run_speed: float = 10.0
+@export var sprint_speed: float = 16.0
+@export var acceleration: float = 5.0
+@export var jump_velocity: float = 4.5
+@export var body_rotation_speed: float = 12.0
+@export var blend_speed: float = 10.0
 
-var move_state = MoveState.IDLE
-var action_state = ActionState.NONE
+# Runtime Variables
+var current_speed: float = 10.0
+var current_blend_position: float = 0.0
+var _last_move_dir := Vector3.BACK
 
+# State Tracking Flags
+var is_holding_sprint: bool = false
+var can_sprint: bool = true
+var can_jump: bool = true
+var was_in_air: bool = false
+var landed: bool = true
 
-# =========================
-# PLAYER STATS
-# =========================
+const GRAVITY: float = -9.8
 
-@export var MAXHEALTH := 100.0
-var current_health := MAXHEALTH
+func _ready() -> void:
+	current_speed = run_speed
 
-@export var dmg_received := 4.5
-
-signal update_health_ui
-
-
-# =========================
-# MOVEMENT
-# =========================
-
-@export var WALK_SPEED := 4.0
-@export var RUN_SPEED := 8.0
-@export var SPRINT_SPEED := 12.0
-
-@export var JUMP_VELOCITY := 4.5
-@export var ACCELERATION := 5.0
-@export var BODY_ROTATION_SPEED := 12.0
-
-const GRAVITY := -9.8
-
-var variable_speed := RUN_SPEED
-var last_move_dir := Vector3.BACK
-
-var was_on_floor := true
-
-
-# =========================
-# ANIMATION
-# =========================
-
-@export var BLEND_SPEED := 10.0
-
-var current_blend_position := 0.0
-
-
-# =========================
-# READY
-# =========================
-
-func _ready():
-	current_health = MAXHEALTH
-
-
-# =========================
-# MAIN LOOP
-# =========================
-
-func _physics_process(delta):
-
-	update_move_state()
-	handle_input()
+func _physics_process(delta: float) -> void:
+	handle_states()
 	handle_movement(delta)
-	handle_rotation(delta)
 	update_animations(delta)
-
 	move_and_slide()
 
+# --- 1. STATE MANAGEMENT ---
+func handle_states() -> void:
+	# Floor and Air Checks
+	if is_on_floor():
+		can_jump = true
+		if was_in_air:
+			current_state = State.LANDED
+			landed = true
+			was_in_air = false
+			can_sprint = true
+		elif landed and not is_holding_sprint and current_state != State.ATK:
+			current_state = State.LOCOMOTION
+	elif not is_on_floor() and current_state != State.FALL:
+		can_jump = false
+		if current_state != State.JUMP:
+			current_state = State.FALL
+		was_in_air = true
+		landed = false
+	print(current_state)
+	# Jump Input
+	if Input.is_action_just_pressed("JUMP") and is_on_floor():
+		velocity.y = jump_velocity
+		current_state = State.JUMP
+		can_sprint = false
+		was_in_air = true
+		landed = false
 
-# =========================
-# MOVEMENT STATE
-# =========================
-
-func update_move_state():
-
-	var on_floor = is_on_floor()
-
-	# In air
-	if not on_floor:
-
-		if velocity.y > 0.0:
-			move_state = MoveState.JUMP
-		else:
-			move_state = MoveState.FALL
-
-	# Just landed
-	elif not was_on_floor and on_floor:
-
-		move_state = MoveState.LAND
-
-	# On ground
-	else:
-
-		var horizontal_velocity = Vector3(
-			velocity.x,
-			0.0,
-			velocity.z
-		)
-
-		if horizontal_velocity.length() < 0.1:
-			move_state = MoveState.IDLE
-
-		elif horizontal_velocity.length() < RUN_SPEED:
-			move_state = MoveState.WALK
-
-		else:
-			move_state = MoveState.RUN
-
-	was_on_floor = on_floor
-
-
-# =========================
-# INPUT
-# =========================
-
-func handle_input():
-
-	# Jump
-	if Input.is_action_just_pressed("JUMP"):
-		if is_on_floor() and action_state == ActionState.NONE:
-			velocity.y = JUMP_VELOCITY
-
-	# Attack
+	# Attack Input
 	if Input.is_action_just_pressed("ATK"):
+		current_state = State.ATK
 
-		if action_state == ActionState.NONE:
-			action_state = ActionState.ATTACK1
-
-
-	# Dodge
-	if Input.is_action_just_pressed("SPRINT"):
-
-		if is_on_floor() and action_state == ActionState.NONE:
-			action_state = ActionState.DODGE
-
-# =========================
-# MOVEMENT
-# =========================
-
-func handle_movement(delta):
-
-	var input_dir = Input.get_vector(
-		"D",
-		"A",
-		"S",
-		"W"
-	)
-
-	var front = cam_base.global_basis.z
-	var right = cam_base.global_basis.x
-
-	var move_dir = front * input_dir.y + right * input_dir.x
-
-	move_dir.y = 0.0
-
-	if move_dir.length() > 0.0:
-		move_dir = move_dir.normalized()
-
-
-	# -------------------------
-	# SPEED
-	# -------------------------
-
-	var target_speed = WALK_SPEED
-
-	if Input.is_action_pressed("RUN"):
-		target_speed = RUN_SPEED
-
-	if Input.is_action_pressed("sprint"):
-		target_speed = SPRINT_SPEED
-
-	var target_velocity = move_dir * target_speed
-
-
-	# -------------------------
-	# HORIZONTAL MOVEMENT
-	# -------------------------
-
-	var horizontal_velocity = Vector3(
-		velocity.x,
-		0.0,
-		velocity.z
-	)
-
-	horizontal_velocity = horizontal_velocity.move_toward(
-		target_velocity,
-		ACCELERATION * delta
-	)
-
-	velocity.x = horizontal_velocity.x
-	velocity.z = horizontal_velocity.z
-
-
-	# -------------------------
-	# GRAVITY
-	# -------------------------
-
-	if not is_on_floor():
-
-		velocity.y += GRAVITY * delta
-
+	# Sprint Input
+	if Input.is_action_pressed("SPRINT") and can_sprint and is_on_floor() and current_state != State.ATK:
+		is_holding_sprint = true
+		current_speed = sprint_speed
+		if current_state == State.LOCOMOTION:
+			current_state = State.SPRINT
 	else:
+		is_holding_sprint = false
+		if current_state == State.SPRINT:
+			current_state = State.LOCOMOTION
+		if is_on_floor() and current_state != State.ATK:
+			current_speed = run_speed
 
-		if velocity.y < 0.0:
-			velocity.y = 0.0
+# --- 2. MOVEMENT & ROTATION ---
+func handle_movement(delta: float) -> void:
+	# Get camera-relative movement input
+	var input_dir := Input.get_vector("D", "A", "S", "W")
+	var front := cam_base.global_basis.z
+	var right := cam_base.global_basis.x
+	var move_dir := (front * input_dir.y + right * input_dir.x)
+	move_dir.y = 0.0
+	move_dir = move_dir.normalized()
 
+	# Apply horizontal movement while preserving vertical gravity velocity
+	var prev_y_velocity = velocity.y
+	velocity.y = 0.0
+	velocity = velocity.move_toward(move_dir * current_speed, acceleration)
+	velocity.y = prev_y_velocity + GRAVITY * delta
 
-	# -------------------------
-	# STORE LAST DIRECTION
-	# -------------------------
-
+	# Smooth character body rotation towards movement direction
 	if move_dir.length() > 0.01:
-		last_move_dir = move_dir
+		_last_move_dir = move_dir
+		can_sprint = true
+	else: 
+		can_sprint = false
 
+	var target_angle := Vector3.BACK.signed_angle_to(_last_move_dir, Vector3.UP)
+	body.global_rotation.y = lerp_angle(body.global_rotation.y, target_angle, body_rotation_speed * delta)
 
-# =========================
-# ROTATION
-# =========================
+# --- 3. ANIMATION TREE DRIVER ---
+func update_animations(delta: float) -> void:
+	# Handle 1D BlendSpace for smooth idle-to-run transitions
+	var horizontal_velocity = Vector3(velocity.x, 0, velocity.z)
+	var target_blend_position = horizontal_velocity.length() / run_speed
+	current_blend_position = lerpf(current_blend_position, target_blend_position, blend_speed * delta)
+	
+	if not is_holding_sprint:
+		animation_tree.set("parameters/LOCOMOTION/blend_position", current_blend_position)
+	
+	# Drive StateMachine using clean travel calls
+	if playback:
+		match current_state:
+			State.LOCOMOTION:
+				playback.travel("LOCOMOTION")
+			State.SPRINT:
+				playback.travel("player_Sprint")
+			State.JUMP:
+				if is_holding_sprint and can_sprint:
+					playback.travel("player_Run_Jump")
+				else:
+					playback.travel("player_Jump")
+			State.FALL:
+				playback.travel("player_Fall")
+			State.LANDED:
+				playback.travel("player_Land")
+			State.ATK:
+				playback.travel("combat")
 
-func handle_rotation(delta):
-
-	if last_move_dir.length() < 0.01:
-		return
-
-	var target_angle = Vector3.BACK.signed_angle_to(
-		last_move_dir,
-		Vector3.UP
-	)
-
-	body.global_rotation.y = lerp_angle(
-		body.global_rotation.y,
-		target_angle,
-		BODY_ROTATION_SPEED * delta
-	)
-
-
-# =========================
-# ANIMATIONS
-# =========================
-
-func update_animations(delta):
-
-	# -------------------------
-	# LOCOMOTION BLEND
-	# -------------------------
-
-	var horizontal_velocity = Vector3(
-		velocity.x,
-		0.0,
-		velocity.z
-	)
-
-	var target_blend_position = (
-		horizontal_velocity.length() / SPRINT_SPEED
-	)
-
-	target_blend_position = clamp(
-		target_blend_position,
-		0.0,
-		1.0
-	)
-
-	current_blend_position = lerpf(
-		current_blend_position,
-		target_blend_position,
-		BLEND_SPEED * delta
-	)
-
-	animation_tree.set(
-		"parameters/LOCOMOTION/blend_position",
-		current_blend_position
-	)
-
-
-	# -------------------------
-	# MOVEMENT CONDITIONS
-	# -------------------------
-
-	animation_tree.set(
-		"parameters/conditions/is_jumping",
-		move_state == MoveState.JUMP
-	)
-
-	animation_tree.set(
-		"parameters/conditions/in_falling",
-		move_state == MoveState.FALL
-	)
-
-	animation_tree.set(
-		"parameters/conditions/is_landing",
-		move_state == MoveState.LAND
-	)
-
-	animation_tree.set(
-		"parameters/conditions/is_moving",
-		move_state == MoveState.IDLE
-		or move_state == MoveState.WALK
-		or move_state == MoveState.RUN
-	)
-
-
-	# -------------------------
-	# COMBAT CONDITIONS
-	# -------------------------
-
-	animation_tree.set(
-		"parameters/conditions/attack1",
-		action_state == ActionState.ATTACK1
-	)
-
-	animation_tree.set(
-		"parameters/conditions/attack2",
-		action_state == ActionState.ATTACK2
-	)
-
-	animation_tree.set(
-		"parameters/conditions/attack3",
-		action_state == ActionState.ATTACK3
-	)
-
-	animation_tree.set(
-		"parameters/conditions/power_attack",
-		action_state == ActionState.POWER_ATTACK
-	)
-
-	animation_tree.set(
-		"parameters/conditions/dodge",
-		action_state == ActionState.DODGE
-	)
-
-	animation_tree.set(
-		"parameters/conditions/parry",
-		action_state == ActionState.PARRY
-	)
-
-	animation_tree.set(
-		"parameters/conditions/block",
-		action_state == ActionState.BLOCK
-	)
-
-	animation_tree.set(
-		"parameters/conditions/counter",
-		action_state == ActionState.COUNTER
-	)
-
-
-# =========================
-# DAMAGE
-# =========================
-
-func take_damage(damage):
-
-	current_health -= damage
-
+# --- 4. SIGNALS ---
+func _on_enemy_player_contact(enemy_dmg: float) -> void:
+	current_health = max(0.0, current_health - enemy_dmg)
 	update_health_ui.emit(current_health)
-
-	if current_health <= 0:
-		current_health = 0
-		die()
-
-
-# =========================
-# DEATH
-# =========================
-
-func die():
-
-	print("Player died")
-
-
-# =========================
-# ENEMY CONTACT
-# =========================
-
-func _on_enemy_player_contact(enemy_dmg):
-
-	take_damage(enemy_dmg)

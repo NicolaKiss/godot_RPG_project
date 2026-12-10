@@ -4,7 +4,7 @@ extends CharacterBody3D
 @onready var body :Node3D = $body
 @onready var cam_base: Node3D = $cam_base
 @onready var animation_tree: AnimationTree = $"body/player_character_2ND(ALTER_ACTIONS_import)/AnimationTree"
-
+@onready var playback = animation_tree.get("parameters/playback")
 
 @export_group("player stats")
 @export var MAXHEALTH = 100.0
@@ -129,25 +129,48 @@ func _physics_process(delta):
 
 
 # We put this in a separate function so _physics_process doesn't get cluttered
+#func update_animations(delta):
+	#print(current_state == State.SPRINT)
+	 ##1. Handle the 1D BlendSpace for moving (Idle/Walk/Run)
+	#var horizontal_velocity = Vector3(velocity.x, 0, velocity.z)
+	#var target_blend_position = horizontal_velocity.length() / VARIABLE_SPEED
+	#current_blend_position = lerpf(current_blend_position, target_blend_position, BLEND_SPEED * delta)
+	#if holding_sprint == false :
+		#animation_tree.set("parameters/LOCOMOTION/blend_position", current_blend_position)
+	#
+	### 2. Toggle the advance conditions based on our State Enum!
+	### This tells the visual arrows in your AnimationTree when to fire.
+	#animation_tree.set("parameters/conditions/is_sprinting", current_state == State.SPRINT)
+	#animation_tree.set("parameters/conditions/is_jumping", current_state == State.JUMP)
+	#animation_tree.set("parameters/conditions/in_falling", current_state == State.FALL)
+	#animation_tree.set("parameters/conditions/is_landing", current_state == State.LANDED)
+	#animation_tree.set("parameters/conditions/is_moving", current_state == State.LOCOMOTION)
+	#animation_tree.set("parameters/conditions/is_atking", current_state == State.ATK)
+	#print(current_state)
 func update_animations(delta):
-	print(current_state == State.SPRINT)
-	 #1. Handle the 1D BlendSpace for moving (Idle/Walk/Run)
+	# 1. Handle the 1D BlendSpace for moving (Idle/Walk/Run)
 	var horizontal_velocity = Vector3(velocity.x, 0, velocity.z)
 	var target_blend_position = horizontal_velocity.length() / VARIABLE_SPEED
 	current_blend_position = lerpf(current_blend_position, target_blend_position, BLEND_SPEED * delta)
-	if holding_sprint == false :
+	
+	if not holding_sprint:
 		animation_tree.set("parameters/LOCOMOTION/blend_position", current_blend_position)
 	
-	## 2. Toggle the advance conditions based on our State Enum!
-	## This tells the visual arrows in your AnimationTree when to fire.
-	animation_tree.set("parameters/conditions/is_sprinting", current_state == State.SPRINT)
-	animation_tree.set("parameters/conditions/is_jumping", current_state == State.JUMP)
-	animation_tree.set("parameters/conditions/in_falling", current_state == State.FALL)
-	animation_tree.set("parameters/conditions/is_landing", current_state == State.LANDED)
-	animation_tree.set("parameters/conditions/is_moving", current_state == State.LOCOMOTION)
-	animation_tree.set("parameters/conditions/is_atking", current_state == State.ATK)
-	print(current_state)
-
+	# 2. Drive the AnimationTree StateMachine using playback.travel()
+	if playback:
+		match current_state:
+			State.LOCOMOTION:
+				playback.travel("LOCOMOTION")
+			State.SPRINT:
+				playback.travel("player_Sprint") # Matches the node name in your screenshot
+			State.JUMP:
+				playback.travel("player_Jump")   # Matches your tree node name
+			State.FALL:
+				playback.travel("player_Fall")          # Adjust to match your exact state node name
+			State.LANDED:
+				playback.travel("player_Land")        # Adjust to match your exact state node name
+			State.ATK:
+				playback.travel("combat")        # Matches your combat state node
 
 func _on_enemy_player_contact(enemy_dmg):
 	current_health = current_health - enemy_dmg
